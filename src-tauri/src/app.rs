@@ -2,6 +2,7 @@
 
 use std::{
     fs,
+    path::PathBuf,
     sync::{
         mpsc::{channel, Sender},
         Mutex,
@@ -30,6 +31,8 @@ const POPUP: &str = "popup";
 struct Shared {
     state: Mutex<State>,
     wake: Mutex<Sender<()>>,
+    /// Порожня власна папка: налаштування чужих проєктів не діють.
+    workdir: PathBuf,
     /// Клік по іконці спершу забирає фокус у вікна й ховає його. Без цієї
     /// позначки той самий клік одразу відкрив би вікно знову.
     hidden_at: Mutex<Option<Instant>>,
@@ -43,6 +46,16 @@ fn get_state(shared: tauri::State<Shared>) -> State {
 #[tauri::command]
 fn refresh(shared: tauri::State<Shared>) {
     let _ = shared.wake.lock().unwrap().send(());
+}
+
+#[tauri::command]
+async fn sign_in(app: AppHandle) -> bool {
+    let workdir = app.state::<Shared>().workdir.clone();
+    let signed_in = tauri::async_runtime::spawn_blocking(move || claude::sign_in(&workdir))
+        .await
+        .unwrap_or(false);
+    refresh(app.state());
+    signed_in
 }
 
 fn publish(app: &AppHandle, state: &State) {
@@ -170,15 +183,12 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|_, _, _| {}))
         .plugin(tauri_plugin_autostart::Builder::new().build())
-        .manage(Shared {
-            state: Mutex::default(),
-            wake: Mutex::new(wake),
-            hidden_at: Mutex::default(),
-        })
-        .invoke_handler(tauri::generate_handler![get_state, refresh])
+        .invoke_handler(tauri::generate_handler![get_state, refresh, sign_in])
         .on_window_event(|window, event| match event {
             WindowEvent::Focused(false) => {
-                *window.state::<Shared>().hidden_at.lock().unwrap() = Some(Instant::now());
+                if let Some(shared) = window.try_state::<Shared>() {
+                    *shared.hidden_at.lock().unwrap() = Some(Instant::now());
+                }
                 let _ = window.hide();
             }
             WindowEvent::CloseRequested { api, .. } => {
@@ -191,18 +201,24 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 
+            let workdir = app.path().app_local_data_dir()?.join("workdir");
+            fs::create_dir_all(&workdir)?;
+            app.manage(Shared {
+                state: Mutex::default(),
+                wake: Mutex::new(wake),
+                workdir,
+                hidden_at: Mutex::default(),
+            });
+
             let handle = app.handle().clone();
             build_tray(&handle)?;
 
-            // Порожня власна папка: налаштування чужих проєктів не діють.
-            let workdir = app.path().app_local_data_dir()?.join("workdir");
-            fs::create_dir_all(&workdir)?;
-
             thread::spawn(move || {
+                let shared = handle.state::<Shared>();
                 poller::run(
-                    &handle.state::<Shared>().state,
+                    &shared.state,
                     wake_receiver,
-                    || claude::fetch(&workdir),
+                    || claude::fetch(&shared.workdir),
                     |state| publish(&handle, state),
                 );
             });

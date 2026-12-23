@@ -79,10 +79,11 @@ pub fn run(
         };
         publish(&current);
 
-        let delay = next_delay(failures, current.snapshot.as_ref(), Utc::now());
+        let mut delay = next_delay(failures, current.snapshot.as_ref(), Utc::now());
         loop {
             match wake.recv_timeout(delay.saturating_sub(fetched.elapsed())) {
-                Ok(()) if fetched.elapsed() < MIN_GAP => publish(&current),
+                // Зарано для нового запиту: виконаємо прохання, щойно мине пауза.
+                Ok(()) if fetched.elapsed() < MIN_GAP => delay = MIN_GAP,
                 Ok(()) | Err(RecvTimeoutError::Timeout) => break,
                 Err(RecvTimeoutError::Disconnected) => return,
             }

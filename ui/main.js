@@ -8,15 +8,16 @@ const NAMES = {
 };
 
 const ERRORS = {
-  not_installed: "Claude Code не знайдено. Встановіть його та увійдіть в акаунт.",
-  not_signed_in: "Увійдіть в акаунт: виконайте claude auth login у терміналі.",
+  not_installed: "Не знайдено Claude Desktop чи Claude Code. Потрібна одна з цих програм.",
+  not_signed_in: "Щоб бачити ліміти, один раз увійдіть в акаунт Claude на сайті Anthropic.",
   no_plan_data:
-    "Claude Code не повернув лімітів. Потрібні вхід із підпискою та свіжа версія Claude Code.",
+    "Claude не повернув лімітів. Потрібні вхід із підпискою та свіжа версія Claude.",
   unavailable: "Ліміти тимчасово недоступні. Спробую ще раз автоматично.",
-  timed_out: "Claude Code не відповів вчасно. Спробую ще раз автоматично.",
+  timed_out: "Claude не відповів вчасно. Спробую ще раз автоматично.",
 };
 
 const refreshButton = document.getElementById("refresh");
+const signInButton = document.getElementById("sign-in");
 const notice = document.getElementById("notice");
 const list = document.getElementById("limits");
 const updated = document.getElementById("updated");
@@ -69,6 +70,7 @@ function render() {
 
   notice.hidden = !error;
   notice.textContent = error ? ERRORS[error] : "";
+  signInButton.hidden = error !== "not_signed_in";
   list.replaceChildren(...(snapshot?.limits ?? []).map((limit) => limitItem(limit, now)));
 
   if (snapshot) {
@@ -91,6 +93,14 @@ function show(next) {
 refreshButton.addEventListener("click", () => {
   refreshButton.disabled = true;
   invoke("refresh");
+});
+
+signInButton.addEventListener("click", async () => {
+  signInButton.disabled = true;
+  signInButton.textContent = "Завершіть вхід у браузері…";
+  const signedIn = await invoke("sign_in");
+  signInButton.disabled = false;
+  signInButton.textContent = signedIn ? "Увійти через браузер" : "Не вдалося. Спробувати ще раз";
 });
 
 listen("state", (event) => show(event.payload)).then(async () => show(await invoke("get_state")));

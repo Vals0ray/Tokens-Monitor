@@ -2,7 +2,7 @@
 //! і запит до сервера лишаються всередині `claude`.
 
 use std::{
-    env,
+    env, fs,
     io::Read,
     path::{Path, PathBuf},
     process::{Command, Stdio},
@@ -16,6 +16,7 @@ use serde::Serialize;
 use crate::usage::{parse_stream, ParseError, Snapshot};
 
 const TIMEOUT: Duration = Duration::from_secs(45);
+const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -27,8 +28,73 @@ pub enum FetchError {
     TimedOut,
 }
 
-/// Програми з Finder не бачать PATH із терміналу, тому спершу перевіряємо
-/// звичні місця встановлення.
+/// Копія, яку приносить із собою Claude Desktop. Шлях до неї містить версію
+/// і змінюється з оновленнями, тому шукаємо її перед кожним запуском.
+fn bundled(root: &Path) -> Option<PathBuf> {
+    fn find(dir: &Path, depth: u8) -> Option<PathBuf> {
+        let direct = if cfg!(windows) {
+            dir.join("claude.exe")
+        } else {
+            dir.join("claude.app/Contents/MacOS/claude")
+        };
+        if direct.is_file() {
+            return Some(direct);
+        }
+        if depth == 0 {
+            return None;
+        }
+        subdirs(dir).find_map(|sub| find(&sub, depth - 1))
+    }
+
+    let mut versions: Vec<(Vec<u32>, PathBuf)> = subdirs(root)
+        .filter_map(|dir| Some((version(dir.file_name()?.to_str()?)?, dir)))
+        .collect();
+    versions.sort();
+    versions.iter().rev().find_map(|(_, dir)| find(dir, 2))
+}
+
+fn subdirs(dir: &Path) -> impl Iterator<Item = PathBuf> {
+    fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.is_dir())
+}
+
+fn version(name: &str) -> Option<Vec<u32>> {
+    name.split('.').map(|part| part.parse().ok()).collect()
+}
+
+fn desktop_roots(home: Option<&Path>) -> Vec<PathBuf> {
+    if !cfg!(windows) {
+        return home
+            .map(|h| h.join("Library/Application Support/Claude/claude-code"))
+            .into_iter()
+            .collect();
+    }
+    let mut roots = Vec::new();
+    if let Some(dir) = env::var_os("APPDATA") {
+        roots.push(PathBuf::from(dir).join("Claude").join("claude-code"));
+    }
+    // Застосунок із пакета MSIX тримає свої дані в окремій папці.
+    if let Some(dir) = env::var_os("LOCALAPPDATA") {
+        let packages = PathBuf::from(dir).join("Packages");
+        roots.extend(
+            subdirs(&packages)
+                .filter(|p| {
+                    p.file_name()
+                        .is_some_and(|n| n.to_string_lossy().starts_with("Claude_"))
+                })
+                .map(|p| p.join("LocalCache/Roaming/Claude/claude-code")),
+        );
+    }
+    roots
+}
+
+/// Окремо встановлений Claude Code має перевагу, бо в ньому вже може бути вхід.
+/// Програми з Finder не бачать PATH із терміналу, тому перевіряємо і звичні
+/// місця встановлення.
 fn locate() -> Option<PathBuf> {
     let home = env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from);
     let mut candidates: Vec<PathBuf> = Vec::new();
@@ -37,12 +103,12 @@ fn locate() -> Option<PathBuf> {
         candidates.push(path.into());
     }
     if cfg!(windows) {
-        candidates.extend(home.map(|h| h.join(".local/bin/claude.exe")));
+        candidates.extend(home.as_ref().map(|h| h.join(".local/bin/claude.exe")));
         candidates.extend(
             env::var_os("APPDATA").map(|dir| PathBuf::from(dir).join("npm").join("claude.cmd")),
         );
     } else {
-        candidates.extend(home.map(|h| h.join(".local/bin/claude")));
+        candidates.extend(home.as_ref().map(|h| h.join(".local/bin/claude")));
         candidates.push("/opt/homebrew/bin/claude".into());
         candidates.push("/usr/local/bin/claude".into());
     }
@@ -54,7 +120,14 @@ fn locate() -> Option<PathBuf> {
         };
         candidates.extend(env::split_paths(&path).map(|dir| dir.join(name)));
     }
-    candidates.into_iter().find(|path| path.is_file())
+    candidates
+        .into_iter()
+        .find(|path| path.is_file())
+        .or_else(|| {
+            desktop_roots(home.as_deref())
+                .iter()
+                .find_map(|root| bundled(root))
+        })
 }
 
 fn command(claude: &Path, workdir: &Path) -> Command {
@@ -114,6 +187,17 @@ fn run(mut command: Command, timeout: Duration) -> Result<Output, FetchError> {
     }
 }
 
+/// Відкриває в браузері сторінку входу Anthropic і чекає, доки людина його
+/// завершить. Вхід зберігає сам Claude Code.
+pub fn sign_in(workdir: &Path) -> bool {
+    let Some(claude) = locate() else {
+        return false;
+    };
+    let mut login = command(&claude, workdir);
+    login.args(["auth", "login", "--claudeai"]);
+    run(login, SIGN_IN_TIMEOUT).is_ok_and(|output| output.success)
+}
+
 pub fn fetch(workdir: &Path) -> Result<Snapshot, FetchError> {
     let claude = locate().ok_or(FetchError::NotInstalled)?;
 
@@ -163,6 +247,25 @@ mod tests {
         let output = run(shell("echo hi; exit 3"), TIMEOUT).unwrap();
         assert_eq!(output.stdout, "hi\n");
         assert!(!output.success);
+    }
+
+    #[test]
+    fn picks_the_newest_bundled_copy() {
+        let root = env::temp_dir().join(format!("tokens-monitor-{}", std::process::id()));
+        for dir in ["2.1.99/a1", "2.1.355/b2", "2.1.400"] {
+            fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        for dir in ["2.1.99/a1", "2.1.355/b2"] {
+            let bin = root.join(dir).join("claude.app/Contents/MacOS");
+            fs::create_dir_all(&bin).unwrap();
+            fs::write(bin.join("claude"), "").unwrap();
+        }
+        let found = bundled(&root);
+        fs::remove_dir_all(&root).unwrap();
+        assert_eq!(
+            found,
+            Some(root.join("2.1.355/b2/claude.app/Contents/MacOS/claude"))
+        );
     }
 
     #[test]
