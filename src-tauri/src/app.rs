@@ -11,17 +11,17 @@ use std::{
     time::{Duration, Instant},
 };
 
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use tauri::{
     menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem},
-    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent},
     AppHandle, Emitter, Manager, PhysicalPosition, Rect, WebviewWindow, WindowEvent,
 };
 use tauri_plugin_autostart::ManagerExt;
 
 use crate::{
     claude,
-    icon::{ring, Tone},
+    icon::{badge, ring, Tone},
     poller::{self, State},
 };
 
@@ -58,24 +58,35 @@ async fn sign_in(app: AppHandle) -> bool {
     signed_in
 }
 
-fn publish(app: &AppHandle, state: &State) {
-    let now = Utc::now();
-    let title = state.title(now);
-    let (percent, tone) = state
-        .snapshot
-        .as_ref()
+fn set_icon(tray: &TrayIcon, state: &State, now: DateTime<Utc>) {
+    let snapshot = state.snapshot.as_ref();
+    let (percent, tone) = snapshot
         .and_then(|s| s.fullest(now))
         .map_or((0.0, Tone::Normal), |limit| {
             (limit.percent, Tone::from_severity(&limit.severity))
         });
 
+    let _ = if cfg!(windows) {
+        let mut shown = snapshot.into_iter().flat_map(|s| s.current(now));
+        tray.set_icon(Some(badge::draw(badge::Reading {
+            number: shown.next().flatten(),
+            bar: shown.next().flatten(),
+            tone,
+            stale: state.error.is_some(),
+        })))
+    } else if ring::is_template(tone) {
+        tray.set_icon_templated(Some(ring::draw(percent, tone)))
+    } else {
+        tray.set_icon(Some(ring::draw(percent, tone)))
+    };
+}
+
+fn publish(app: &AppHandle, state: &State) {
+    let now = Utc::now();
+    let title = state.title(now);
+
     if let Some(tray) = app.tray_by_id(TRAY) {
-        let icon = Some(ring(percent, tone));
-        let _ = if tone.is_template() {
-            tray.set_icon_templated(icon)
-        } else {
-            tray.set_icon(icon)
-        };
+        set_icon(&tray, state, now);
         // Windows shows no text next to the icon, so there it is only in the tooltip.
         let _ = tray.set_title(Some(&title));
         let _ = tray.set_tooltip(Some(format!("Claude: {title}")));
@@ -142,8 +153,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         &[&refresh_item, &autostart_item, &separator, &quit_item],
     )?;
 
-    TrayIconBuilder::with_id(TRAY)
-        .icon_templated(ring(0.0, Tone::Normal))
+    let tray = TrayIconBuilder::with_id(TRAY)
         .title("…")
         .tooltip("Claude: …")
         .menu(&menu)
@@ -174,6 +184,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
             }
         })
         .build(app)?;
+    set_icon(&tray, &State::default(), Utc::now());
     Ok(())
 }
 

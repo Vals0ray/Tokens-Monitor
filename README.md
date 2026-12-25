@@ -1,8 +1,13 @@
 # Tokens Monitor
 
-Shows how much of your Claude plan limits you have used, right in the macOS menu bar: the 5-hour session first, then the week. Click the icon to see every limit and the time until it resets. A vertical line on each bar marks the even pace: where usage should be now to reach exactly 100% at the reset.
+Shows how much of your Claude plan limits you have used, always in sight:
 
-The same code builds for Windows, but the number in the taskbar icon is not there yet: for now the percentages are in the tooltip and the popup.
+- **macOS:** both percentages as text in the menu bar, the 5-hour session first, then the week.
+- **Windows:** an icon in the taskbar with the session percentage as a number and the week as a bar below it.
+
+Click the icon to see every limit and the time until it resets. A vertical line on each bar marks the even pace: where usage should be now to reach exactly 100% at the reset.
+
+Windows may hide a new icon behind the taskbar arrow. Drag it onto the taskbar once to keep it visible.
 
 ## Requirements
 
@@ -15,7 +20,7 @@ Claude Desktop does not share its sign-in with other apps, so click "Sign in wit
 
 Claude Desktop ships with its own copy of Claude Code. Every 2 minutes the app finds that copy, runs `claude -p "/usage"` and reads the limits report. This uses no tokens. The app never reads or stores credentials: the sign-in stays inside Claude Code.
 
-After an error, the pause between attempts grows up to 30 minutes, and the menu bar keeps the last known numbers marked with ⚠.
+After an error, the pause between attempts grows up to 30 minutes, and the last known numbers stay, marked with ⚠ on macOS and a grey icon on Windows.
 
 If `claude` is installed in an unusual place, set `TOKENS_MONITOR_CLAUDE` to its full path.
 

@@ -111,16 +111,16 @@ impl Snapshot {
             .filter_map(|kind| self.limits.iter().find(|l| l.kind == kind))
     }
 
+    /// Percentages of the headline limits; `None` once a window has expired.
+    pub fn current(&self, now: DateTime<Utc>) -> impl Iterator<Item = Option<f64>> + '_ {
+        self.headline()
+            .map(move |limit| (!limit.expired(now)).then_some(limit.percent))
+    }
+
     pub fn title(&self, now: DateTime<Utc>) -> String {
         let parts: Vec<String> = self
-            .headline()
-            .map(|limit| {
-                if limit.expired(now) {
-                    "—".into()
-                } else {
-                    format!("{:.0}%", limit.percent)
-                }
-            })
+            .current(now)
+            .map(|percent| percent.map_or("—".into(), |p| format!("{p:.0}%")))
             .collect();
         if parts.is_empty() {
             "—".into()
