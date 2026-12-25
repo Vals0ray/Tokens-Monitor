@@ -1,5 +1,5 @@
-//! Запуск Claude Code. Застосунок не читає облікових даних: вхід в акаунт
-//! і запит до сервера лишаються всередині `claude`.
+//! Runs Claude Code. The app never reads credentials: the sign-in and the
+//! server request stay inside `claude`.
 
 use std::{
     env, fs,
@@ -28,8 +28,8 @@ pub enum FetchError {
     TimedOut,
 }
 
-/// Копія, яку приносить із собою Claude Desktop. Шлях до неї містить версію
-/// і змінюється з оновленнями, тому шукаємо її перед кожним запуском.
+/// The copy that ships with Claude Desktop. Its path contains the version and
+/// changes with updates, so we look it up before every run.
 fn bundled(root: &Path) -> Option<PathBuf> {
     fn find(dir: &Path, depth: u8) -> Option<PathBuf> {
         let direct = if cfg!(windows) {
@@ -77,7 +77,7 @@ fn desktop_roots(home: Option<&Path>) -> Vec<PathBuf> {
     if let Some(dir) = env::var_os("APPDATA") {
         roots.push(PathBuf::from(dir).join("Claude").join("claude-code"));
     }
-    // Застосунок із пакета MSIX тримає свої дані в окремій папці.
+    // The MSIX-packaged app keeps its data in a separate folder.
     if let Some(dir) = env::var_os("LOCALAPPDATA") {
         let packages = PathBuf::from(dir).join("Packages");
         roots.extend(
@@ -92,9 +92,9 @@ fn desktop_roots(home: Option<&Path>) -> Vec<PathBuf> {
     roots
 }
 
-/// Окремо встановлений Claude Code має перевагу, бо в ньому вже може бути вхід.
-/// Програми з Finder не бачать PATH із терміналу, тому перевіряємо і звичні
-/// місця встановлення.
+/// A standalone Claude Code comes first because it may already be signed in.
+/// Apps launched from Finder do not see the terminal PATH, so we also check
+/// the usual install locations.
 fn locate() -> Option<PathBuf> {
     let home = env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from);
     let mut candidates: Vec<PathBuf> = Vec::new();
@@ -134,7 +134,7 @@ fn command(claude: &Path, workdir: &Path) -> Command {
     let mut command = Command::new(claude);
     command
         .current_dir(workdir)
-        // Ключ API підмінив би вхід із підпискою, а ліміти є лише в неї.
+        // An API key would replace the subscription sign-in, and only that has limits.
         .env_remove("ANTHROPIC_API_KEY")
         .env_remove("ANTHROPIC_AUTH_TOKEN")
         .stdin(Stdio::null())
@@ -187,8 +187,8 @@ fn run(mut command: Command, timeout: Duration) -> Result<Output, FetchError> {
     }
 }
 
-/// Відкриває в браузері сторінку входу Anthropic і чекає, доки людина його
-/// завершить. Вхід зберігає сам Claude Code.
+/// Opens Anthropic's sign-in page in the browser and waits for the person to
+/// finish. Claude Code itself stores the sign-in.
 pub fn sign_in(workdir: &Path) -> bool {
     let Some(claude) = locate() else {
         return false;
@@ -209,7 +209,7 @@ pub fn fetch(workdir: &Path) -> Result<Snapshot, FetchError> {
         "stream-json",
         "--verbose",
         "--no-session-persistence",
-        // Хуки та MCP-сервери користувача не мають запускатися щодві хвилини.
+        // The user's hooks and MCP servers must not start every two minutes.
         "--strict-mcp-config",
         "--settings",
         r#"{"disableAllHooks":true}"#,

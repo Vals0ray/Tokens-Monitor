@@ -1,33 +1,33 @@
 # Tokens Monitor
 
-Показує відсотки лімітів Claude у верхній панелі macOS: спершу 5-годинна сесія, потім тиждень. Клік по іконці відкриває всі ліміти та час до їх скидання.
+Shows how much of your Claude plan limits you have used, right in the macOS menu bar: the 5-hour session first, then the week. Click the icon to see every limit and the time until it resets.
 
-Версія для Windows збирається з того самого коду, але число в іконці на панелі завдань ще не зроблено: поки відсотки видно в підказці та у вікні.
+The same code builds for Windows, but the number in the taskbar icon is not there yet: for now the percentages are in the tooltip and the popup.
 
-## Що потрібно
+## Requirements
 
-- підписка Claude;
-- Claude Desktop або окремо встановлений [Claude Code](https://code.claude.com/docs/en/setup).
+- a Claude subscription;
+- Claude Desktop, or a standalone install of [Claude Code](https://code.claude.com/docs/en/setup).
 
-Вхід із Claude Desktop застосунку не передається, тому під час першого запуску натисніть «Увійти через браузер». Вхід відбувається на сайті Anthropic.
+Claude Desktop does not share its sign-in with other apps, so click "Sign in with browser" on the first launch. The sign-in happens on Anthropic's site.
 
-## Як це працює
+## How it works
 
-Claude Desktop містить власну копію Claude Code. Раз на 2 хвилини застосунок знаходить її та запускає `claude -p "/usage"` і читає звіт про ліміти. Токени на це не витрачаються. Облікових даних застосунок не читає й не зберігає: вхід лишається всередині Claude Code.
+Claude Desktop ships with its own copy of Claude Code. Every 2 minutes the app finds that copy, runs `claude -p "/usage"` and reads the limits report. This uses no tokens. The app never reads or stores credentials: the sign-in stays inside Claude Code.
 
-Після помилки паузи між спробами зростають до 30 хвилин, а в панелі лишаються останні числа з позначкою ⚠.
+After an error, the pause between attempts grows up to 30 minutes, and the menu bar keeps the last known numbers marked with ⚠.
 
-Якщо `claude` встановлено в незвичному місці, вкажіть повний шлях у змінній `TOKENS_MONITOR_CLAUDE`.
+If `claude` is installed in an unusual place, set `TOKENS_MONITOR_CLAUDE` to its full path.
 
-## Збірка
+## Building
 
-Потрібні Rust, Node.js і [залежності Tauri](https://v2.tauri.app/start/prerequisites/).
+You need Rust, Node.js and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/).
 
 ```bash
 npm ci
-npm run dev     # запуск для розробки
-npm run build   # застосунок у src-tauri/target/release/bundle
+npm run dev     # run for development
+npm run build   # app in src-tauri/target/release/bundle
 cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
-Збірки не підписані сертифікатом розробника, тому система попередить про це під час першого запуску.
+Builds are not signed with a developer certificate, so the system warns about that on the first launch.

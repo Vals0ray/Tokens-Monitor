@@ -1,4 +1,4 @@
-//! Іконка панелі: кільце, заповнене на відсоток ліміту.
+//! Tray icon: a ring filled to the limit percentage.
 
 use tauri::image::Image;
 
@@ -21,7 +21,7 @@ impl Tone {
         }
     }
 
-    /// Звичайну іконку macOS сама фарбує під світлу чи темну панель.
+    /// macOS tints the normal icon itself to match a light or dark menu bar.
     pub fn is_template(self) -> bool {
         cfg!(target_os = "macos") && self == Tone::Normal
     }
@@ -48,7 +48,7 @@ pub fn ring(percent: f64, tone: Tone) -> Image<'static> {
             let dx = f64::from(x) + 0.5 - center;
             let dy = f64::from(y) + 0.5 - center;
             let coverage = (half_width + 0.5 - (dx.hypot(dy) - radius).abs()).clamp(0.0, 1.0);
-            // Частка кола за годинниковою стрілкою від верхньої точки.
+            // Fraction of the circle, clockwise from the top.
             let turn = dx.atan2(-dy).rem_euclid(std::f64::consts::TAU) / std::f64::consts::TAU;
             let strength = if turn < filled { 1.0 } else { TRACK_ALPHA };
             rgba.extend([r, g, b, (coverage * strength * 255.0).round() as u8]);

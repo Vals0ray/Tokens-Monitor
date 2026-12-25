@@ -1,4 +1,4 @@
-//! Панель, меню та вікно з деталями.
+//! Tray icon, menu and the popup with details.
 
 use std::{
     fs,
@@ -31,10 +31,10 @@ const POPUP: &str = "popup";
 struct Shared {
     state: Mutex<State>,
     wake: Mutex<Sender<()>>,
-    /// Порожня власна папка: налаштування чужих проєктів не діють.
+    /// An empty folder of our own, so no project settings apply.
     workdir: PathBuf,
-    /// Клік по іконці спершу забирає фокус у вікна й ховає його. Без цієї
-    /// позначки той самий клік одразу відкрив би вікно знову.
+    /// Clicking the icon first takes focus from the popup, which hides it.
+    /// Without this mark the same click would open the popup again.
     hidden_at: Mutex<Option<Instant>>,
 }
 
@@ -76,7 +76,7 @@ fn publish(app: &AppHandle, state: &State) {
         } else {
             tray.set_icon(icon)
         };
-        // Windows не показує текст біля іконки, тому там він лише в підказці.
+        // Windows shows no text next to the icon, so there it is only in the tooltip.
         let _ = tray.set_title(Some(&title));
         let _ = tray.set_tooltip(Some(format!("Claude: {title}")));
     }
@@ -126,16 +126,16 @@ fn toggle_popup(app: &AppHandle, icon: Rect) {
 
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let autostart_on = app.autolaunch().is_enabled().unwrap_or(false);
-    let refresh_item = MenuItem::with_id(app, "refresh", "Оновити зараз", true, None::<&str>)?;
+    let refresh_item = MenuItem::with_id(app, "refresh", "Refresh now", true, None::<&str>)?;
     let autostart_item = CheckMenuItem::with_id(
         app,
         "autostart",
-        "Запускати під час входу",
+        "Launch at login",
         true,
         autostart_on,
         None::<&str>,
     )?;
-    let quit_item = MenuItem::with_id(app, "quit", "Вийти", true, None::<&str>)?;
+    let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let separator = PredefinedMenuItem::separator(app)?;
     let menu = Menu::with_items(
         app,
@@ -225,5 +225,5 @@ pub fn run() {
             Ok(())
         })
         .run(tauri::generate_context!())
-        .expect("не вдалося запустити Tokens Monitor");
+        .expect("failed to start Tokens Monitor");
 }

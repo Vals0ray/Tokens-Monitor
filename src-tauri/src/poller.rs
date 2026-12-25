@@ -1,4 +1,4 @@
-//! Фонове опитування: інтервал, паузи після помилок і останні відомі дані.
+//! Background polling: interval, backoff after errors and last known data.
 
 use std::{
     sync::{
@@ -16,12 +16,12 @@ use crate::{claude::FetchError, usage::Snapshot};
 const INTERVAL: Duration = Duration::from_secs(120);
 const MAX_BACKOFF: Duration = Duration::from_secs(30 * 60);
 const MIN_GAP: Duration = Duration::from_secs(10);
-/// Невеликий запас, щоб сервер устиг почати нове вікно ліміту.
+/// A small margin so the server has time to start the new limit window.
 const RESET_GRACE: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct State {
-    /// Останні успішно отримані дані; лишаються й після помилки.
+    /// Last successful data; kept after an error.
     pub snapshot: Option<Snapshot>,
     pub error: Option<FetchError>,
 }
@@ -58,8 +58,8 @@ fn next_delay(failures: u32, snapshot: Option<&Snapshot>, now: DateTime<Utc>) ->
         .max(MIN_GAP)
 }
 
-/// Працює, доки існує відправник `wake`; кожне повідомлення просить оновити
-/// дані раніше, але не частіше ніж раз на `MIN_GAP`.
+/// Runs while the `wake` sender exists; each message asks to refresh the data
+/// sooner, but no more than once per `MIN_GAP`.
 pub fn run(
     state: &Mutex<State>,
     wake: Receiver<()>,
@@ -82,7 +82,7 @@ pub fn run(
         let mut delay = next_delay(failures, current.snapshot.as_ref(), Utc::now());
         loop {
             match wake.recv_timeout(delay.saturating_sub(fetched.elapsed())) {
-                // Зарано для нового запиту: виконаємо прохання, щойно мине пауза.
+                // Too soon for another request: honour it once the gap has passed.
                 Ok(()) if fetched.elapsed() < MIN_GAP => delay = MIN_GAP,
                 Ok(()) | Err(RecvTimeoutError::Timeout) => break,
                 Err(RecvTimeoutError::Disconnected) => return,

@@ -1,12 +1,12 @@
 [package]
 name = "tokens-monitor"
 version = "0.1.0"
-description = "Відсотки лімітів Claude у панелі системи"
+description = "Claude plan limits in the system menu bar"
 edition = "2021"
 rust-version = "1.77.2"
 
 [build-dependencies]
-tauri-build = "2"
+tauri-build = { version = "2", features = [] }
 
 [dependencies]
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }

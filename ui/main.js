@@ -2,18 +2,18 @@ const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 
 const NAMES = {
-  session: "Сесія, 5 годин",
-  weekly_all: "Тиждень, усі моделі",
-  weekly_scoped: "Тиждень",
+  session: "Session, 5 hours",
+  weekly_all: "Week, all models",
+  weekly_scoped: "Week",
 };
 
 const ERRORS = {
-  not_installed: "Не знайдено Claude Desktop чи Claude Code. Потрібна одна з цих програм.",
-  not_signed_in: "Щоб бачити ліміти, один раз увійдіть в акаунт Claude на сайті Anthropic.",
+  not_installed: "Claude Desktop or Claude Code was not found. One of them is required.",
+  not_signed_in: "To see your limits, sign in to Claude once on Anthropic's site.",
   no_plan_data:
-    "Claude не повернув лімітів. Потрібні вхід із підпискою та свіжа версія Claude.",
-  unavailable: "Ліміти тимчасово недоступні. Спробую ще раз автоматично.",
-  timed_out: "Claude не відповів вчасно. Спробую ще раз автоматично.",
+    "Claude returned no limits. A subscription sign-in and a recent version of Claude are required.",
+  unavailable: "Limits are temporarily unavailable. Will retry automatically.",
+  timed_out: "Claude did not respond in time. Will retry automatically.",
 };
 
 const refreshButton = document.getElementById("refresh");
@@ -28,9 +28,9 @@ function duration(ms) {
   const minutes = Math.ceil(ms / 60000);
   const days = Math.floor(minutes / 1440);
   const hours = Math.floor((minutes % 1440) / 60);
-  if (days > 0) return `${days} д ${hours} год`;
-  if (hours > 0) return `${hours} год ${minutes % 60} хв`;
-  return `${minutes} хв`;
+  if (days > 0) return `${days}d ${hours}h`;
+  if (hours > 0) return `${hours}h ${minutes % 60}m`;
+  return `${minutes}m`;
 }
 
 function element(tag, className, text) {
@@ -58,7 +58,7 @@ function limitItem(limit, now) {
   bar.setAttribute("aria-label", name);
   item.append(row, bar);
   if (left !== null) {
-    const text = expired ? "Ліміт скинуто, чекаю нових даних" : `Скидання через ${duration(left)}`;
+    const text = expired ? "Limit reset, waiting for new data" : `Resets in ${duration(left)}`;
     item.append(element("div", "reset", text));
   }
   return item;
@@ -74,13 +74,13 @@ function render() {
   list.replaceChildren(...(snapshot?.limits ?? []).map((limit) => limitItem(limit, now)));
 
   if (snapshot) {
-    const time = new Date(snapshot.fetched_at).toLocaleTimeString("uk", {
+    const time = new Date(snapshot.fetched_at).toLocaleTimeString([], {
       hour: "2-digit",
       minute: "2-digit",
     });
-    updated.textContent = error ? `Дані застаріли, отримано о ${time}` : `Оновлено о ${time}`;
+    updated.textContent = error ? `Outdated, last updated at ${time}` : `Updated at ${time}`;
   } else {
-    updated.textContent = error ? "Даних ще немає" : "Завантаження…";
+    updated.textContent = error ? "No data yet" : "Loading…";
   }
 }
 
@@ -97,10 +97,10 @@ refreshButton.addEventListener("click", () => {
 
 signInButton.addEventListener("click", async () => {
   signInButton.disabled = true;
-  signInButton.textContent = "Завершіть вхід у браузері…";
+  signInButton.textContent = "Finish in the browser…";
   const signedIn = await invoke("sign_in");
   signInButton.disabled = false;
-  signInButton.textContent = signedIn ? "Увійти через браузер" : "Не вдалося. Спробувати ще раз";
+  signInButton.textContent = signedIn ? "Sign in with browser" : "Sign-in failed. Try again";
 });
 
 listen("state", (event) => show(event.payload)).then(async () => show(await invoke("get_state")));

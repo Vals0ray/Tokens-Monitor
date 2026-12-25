@@ -1,5 +1,5 @@
-//! Розбір звіту `/usage`. Формат звіту в Claude Code позначено як
-//! експериментальний, тому все, що від нього залежить, зібрано тут.
+//! Parses the `/usage` report. Claude Code marks its format as experimental,
+//! so everything that depends on it lives here.
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -8,7 +8,7 @@ use serde_json::Value;
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Limit {
     pub kind: String,
-    /// Модель або поверхня, якої стосується ліміт, якщо він не загальний.
+    /// The model or surface the limit applies to, unless it is a general one.
     pub scope: Option<String>,
     pub percent: f64,
     pub resets_at: Option<DateTime<Utc>>,
@@ -23,10 +23,10 @@ pub struct Snapshot {
 
 #[derive(Debug, PartialEq)]
 pub enum ParseError {
-    /// Claude Code відповів, але без звіту про план: немає входу з підпискою
-    /// або версія застара.
+    /// Claude Code answered without a plan report: no subscription sign-in or
+    /// an outdated version.
     NoReport,
-    /// Звіт є, але сервер зараз не віддав ліміти.
+    /// The report is there, but the server returned no limits this time.
     LimitsUnavailable,
 }
 
@@ -65,7 +65,7 @@ impl From<RawLimit> for Limit {
     }
 }
 
-/// Читає вивід `claude -p "/usage" --output-format stream-json`.
+/// Reads the output of `claude -p "/usage" --output-format stream-json`.
 pub fn parse_stream(output: &str, now: DateTime<Utc>) -> Result<Snapshot, ParseError> {
     let report = output
         .lines()
@@ -81,7 +81,7 @@ pub fn parse_stream(output: &str, now: DateTime<Utc>) -> Result<Snapshot, ParseE
         .and_then(Value::as_array)
         .ok_or(ParseError::LimitsUnavailable)?;
 
-    // Рядок незнайомого вигляду не повинен ховати решту лімітів.
+    // An unfamiliar row must not hide the other limits.
     let limits: Vec<Limit> = rows
         .iter()
         .filter_map(|row| RawLimit::deserialize(row).ok())
@@ -104,7 +104,7 @@ impl Limit {
 }
 
 impl Snapshot {
-    /// Ліміти для панелі: сесія, потім загальний тижневий.
+    /// Limits for the menu bar: the session, then the general weekly one.
     fn headline(&self) -> impl Iterator<Item = &Limit> {
         ["session", "weekly_all"]
             .into_iter()
@@ -129,7 +129,7 @@ impl Snapshot {
         }
     }
 
-    /// Найбільш заповнений із чинних лімітів панелі.
+    /// The fullest of the current menu bar limits.
     pub fn fullest(&self, now: DateTime<Utc>) -> Option<&Limit> {
         self.headline()
             .filter(|l| !l.expired(now))
@@ -149,7 +149,7 @@ impl Snapshot {
 mod tests {
     use super::*;
 
-    // Складено за описом SDKUsageReport у документації Agent SDK.
+    // Written from the SDKUsageReport description in the Agent SDK docs.
     const REPORT: &str = r#"{"type":"system","subtype":"init"}
 {"type":"assistant","message":{"content":[]},"usage_report":{"session":{},"rate_limits":{"limits":[{"kind":"session","group":"session","percent":42.4,"resets_at":"2026-12-23T22:00:00Z","severity":"normal","is_active":true},{"kind":"weekly_all","group":"weekly","percent":81,"resets_at":"2026-12-28T09:00:00+00:00","scope":null,"severity":"warning","is_active":false},{"kind":"weekly_scoped","group":"weekly","percent":7,"resets_at":null,"scope":{"model":{"display_name":"Fable"},"surface":null},"severity":"normal","is_active":false}]}}}
 {"type":"result","is_error":false}"#;
