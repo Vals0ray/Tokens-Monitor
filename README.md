@@ -1,6 +1,6 @@
 # Tokens Monitor
 
-Shows how much of your Claude plan limits you have used, right in the macOS menu bar: the 5-hour session first, then the week. Click the icon to see every limit and the time until it resets.
+Shows how much of your Claude plan limits you have used, right in the macOS menu bar: the 5-hour session first, then the week. Click the icon to see every limit and the time until it resets. A vertical line on each bar marks the even pace: where usage should be now to reach exactly 100% at the reset.
 
 The same code builds for Windows, but the number in the taskbar icon is not there yet: for now the percentages are in the tooltip and the popup.
 

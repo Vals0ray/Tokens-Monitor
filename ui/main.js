@@ -7,6 +7,13 @@ const NAMES = {
   weekly_scoped: "Week",
 };
 
+const HOUR = 60 * 60 * 1000;
+const WINDOWS = {
+  session: 5 * HOUR,
+  weekly_all: 7 * 24 * HOUR,
+  weekly_scoped: 7 * 24 * HOUR,
+};
+
 const ERRORS = {
   not_installed: "Claude Desktop or Claude Code was not found. One of them is required.",
   not_signed_in: "To see your limits, sign in to Claude once on Anthropic's site.",
@@ -33,6 +40,13 @@ function duration(ms) {
   return `${minutes}m`;
 }
 
+// Usage expected by now if the limit were spent evenly and hit 100% at reset.
+function evenPace(kind, left) {
+  const length = WINDOWS[kind];
+  if (!length || left === null || left <= 0) return null;
+  return Math.max(0, 1 - left / length) * 100;
+}
+
 function element(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
@@ -56,10 +70,22 @@ function limitItem(limit, now) {
   bar.max = 100;
   bar.value = expired ? 0 : limit.percent;
   bar.setAttribute("aria-label", name);
-  item.append(row, bar);
+  const scale = element("div", "scale");
+  scale.append(bar);
+  item.append(row, scale);
+
+  const pace = evenPace(limit.kind, left);
+  if (pace !== null) {
+    const marker = element("div", "pace");
+    marker.style.left = `${pace}%`;
+    scale.append(marker);
+  }
   if (left !== null) {
     const text = expired ? "Limit reset, waiting for new data" : `Resets in ${duration(left)}`;
-    item.append(element("div", "reset", text));
+    const details = element("div", "row reset");
+    details.append(element("span", "", text));
+    if (pace !== null) details.append(element("span", "", `Even pace: ${Math.round(pace)}%`));
+    item.append(details);
   }
   return item;
 }
