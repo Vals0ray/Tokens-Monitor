@@ -12,8 +12,17 @@
     </header>
     <p id="notice" role="status" hidden></p>
     <button id="sign-in" type="button" hidden>Sign in with browser</button>
+    <p id="promo" hidden></p>
     <ul id="limits"></ul>
-    <footer id="updated">Loading…</footer>
+    <section id="sessions" hidden>
+      <h2>Top sessions, last 7 days</h2>
+      <ol id="session-list"></ol>
+      <p class="hint">Share of usage from this computer</p>
+    </section>
+    <footer>
+      <span id="updated">Loading…</span>
+      <button id="resets" class="link" type="button">Check limit resets</button>
+    </footer>
     <script src="main.js"></script>
   </body>
 </html>

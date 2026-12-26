@@ -14,6 +14,13 @@ const WINDOWS = {
   weekly_scoped: 7 * 24 * HOUR,
 };
 
+// The offer is not in Claude Code's data, so its published dates are here:
+// https://support.claude.com/en/articles/19096155-holiday-2026-usage-promotion
+const PROMO = {
+  start: new Date("2026-12-21T11:00:00-08:00"),
+  end: new Date("2027-01-03T16:00:00-08:00"),
+};
+
 const ERRORS = {
   not_installed: "Claude Desktop or Claude Code was not found. One of them is required.",
   not_signed_in: "To see your limits, sign in to Claude once on Anthropic's site.",
@@ -27,9 +34,13 @@ const refreshButton = document.getElementById("refresh");
 const signInButton = document.getElementById("sign-in");
 const notice = document.getElementById("notice");
 const list = document.getElementById("limits");
+const promo = document.getElementById("promo");
+const sessions = document.getElementById("sessions");
+const sessionList = document.getElementById("session-list");
 const updated = document.getElementById("updated");
 
-let state = { snapshot: null, error: null };
+let state = { snapshot: null, error: null, sessions: [] };
+let fittedHeight = 0;
 
 function duration(ms) {
   const minutes = Math.ceil(ms / 60000);
@@ -90,8 +101,40 @@ function limitItem(limit, now) {
   return item;
 }
 
+function sessionItem({ title, percent }) {
+  const name = title ?? "Untitled session";
+  const item = element("li", "row");
+  const label = element("span", "name", name);
+  label.title = name;
+  const share = percent < 1 ? "<1%" : `${Math.round(percent)}%`;
+  item.append(label, element("span", "percent", share));
+  return item;
+}
+
+function renderPromo(now) {
+  promo.hidden = now < PROMO.start || now >= PROMO.end;
+  const end = PROMO.end.toLocaleString([], {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  promo.textContent = `Holiday offer: 2x limits until ${end}`;
+}
+
+function fitWindow() {
+  const height = Math.ceil(document.body.getBoundingClientRect().height);
+  if (height !== fittedHeight) {
+    fittedHeight = height;
+    invoke("fit_popup", { height });
+  }
+}
+
 function render() {
   const now = new Date();
+  renderPromo(now);
+  sessions.hidden = state.sessions.length === 0;
+  sessionList.replaceChildren(...state.sessions.map(sessionItem));
   const { snapshot, error } = state;
 
   notice.hidden = !error;
@@ -104,10 +147,11 @@ function render() {
       hour: "2-digit",
       minute: "2-digit",
     });
-    updated.textContent = error ? `Outdated, last updated at ${time}` : `Updated at ${time}`;
+    updated.textContent = error ? `Last update at ${time}` : `Updated at ${time}`;
   } else {
     updated.textContent = error ? "No data yet" : "Loading…";
   }
+  fitWindow();
 }
 
 function show(next) {
@@ -120,6 +164,8 @@ refreshButton.addEventListener("click", () => {
   refreshButton.disabled = true;
   invoke("refresh");
 });
+
+document.getElementById("resets").addEventListener("click", () => invoke("open_usage_page"));
 
 signInButton.addEventListener("click", async () => {
   signInButton.disabled = true;
