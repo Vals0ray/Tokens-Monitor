@@ -4,6 +4,7 @@ mod app;
 mod claude;
 mod icon;
 mod poller;
+mod sessions;
 mod usage;
 
 fn main() {

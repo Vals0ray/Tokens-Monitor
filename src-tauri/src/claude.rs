@@ -3,19 +3,32 @@
 
 use std::{
     env, fs,
-    io::Read,
+    io::{BufRead, BufReader, Read, Write},
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    sync::mpsc,
     thread,
     time::{Duration, Instant},
 };
 
 use chrono::Utc;
 use serde::Serialize;
+use serde_json::Value;
 
+use crate::sessions::{self, SessionShare};
 use crate::usage::{parse_stream, ParseError, Snapshot};
 
 const TIMEOUT: Duration = Duration::from_secs(45);
+/// The user's hooks and MCP servers must not start every two minutes.
+const QUIET_ARGS: [&str; 7] = [
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--no-session-persistence",
+    "--strict-mcp-config",
+    "--settings",
+    r#"{"disableAllHooks":true}"#,
+];
 const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -66,16 +79,21 @@ fn version(name: &str) -> Option<Vec<u32>> {
     name.split('.').map(|part| part.parse().ok()).collect()
 }
 
-fn desktop_roots(home: Option<&Path>) -> Vec<PathBuf> {
+fn home() -> Option<PathBuf> {
+    env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from)
+}
+
+/// Folders where Claude Desktop keeps its data.
+fn desktop_dirs() -> Vec<PathBuf> {
     if !cfg!(windows) {
-        return home
-            .map(|h| h.join("Library/Application Support/Claude/claude-code"))
+        return home()
+            .map(|h| h.join("Library/Application Support/Claude"))
             .into_iter()
             .collect();
     }
     let mut roots = Vec::new();
     if let Some(dir) = env::var_os("APPDATA") {
-        roots.push(PathBuf::from(dir).join("Claude").join("claude-code"));
+        roots.push(PathBuf::from(dir).join("Claude"));
     }
     // The MSIX-packaged app keeps its data in a separate folder.
     if let Some(dir) = env::var_os("LOCALAPPDATA") {
@@ -86,7 +104,7 @@ fn desktop_roots(home: Option<&Path>) -> Vec<PathBuf> {
                     p.file_name()
                         .is_some_and(|n| n.to_string_lossy().starts_with("Claude_"))
                 })
-                .map(|p| p.join("LocalCache/Roaming/Claude/claude-code")),
+                .map(|p| p.join("LocalCache/Roaming/Claude")),
         );
     }
     roots
@@ -96,7 +114,7 @@ fn desktop_roots(home: Option<&Path>) -> Vec<PathBuf> {
 /// Apps launched from Finder do not see the terminal PATH, so we also check
 /// the usual install locations.
 fn locate() -> Option<PathBuf> {
-    let home = env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from);
+    let home = home();
     let mut candidates: Vec<PathBuf> = Vec::new();
 
     if let Some(path) = env::var_os("TOKENS_MONITOR_CLAUDE") {
@@ -124,9 +142,9 @@ fn locate() -> Option<PathBuf> {
         .into_iter()
         .find(|path| path.is_file())
         .or_else(|| {
-            desktop_roots(home.as_deref())
+            desktop_dirs()
                 .iter()
-                .find_map(|root| bundled(root))
+                .find_map(|dir| bundled(&dir.join("claude-code")))
         })
 }
 
@@ -198,22 +216,67 @@ pub fn sign_in(workdir: &Path) -> bool {
     run(login, SIGN_IN_TIMEOUT).is_ok_and(|output| output.success)
 }
 
+const USAGE_REQUEST: &str = r#"{"type":"control_request","request_id":"init","request":{"subtype":"initialize"}}
+{"type":"control_request","request_id":"usage","request":{"subtype":"get_usage"}}
+"#;
+
+fn usage_response(line: &str) -> Option<Value> {
+    let mut message: Value = serde_json::from_str(line).ok()?;
+    let response = message.get_mut("response")?;
+    (response.get("request_id")? == "usage").then(|| response["response"].take())
+}
+
+/// Asks Claude Code for its usage breakdown. No prompt is sent to a model.
+/// Stdin stays open until the answer comes: closing it ends the process.
+fn ask_usage(mut command: Command, timeout: Duration) -> Option<Value> {
+    let mut child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .ok()?;
+    let mut stdin = child.stdin.take().expect("stdin is piped");
+    let stdout = child.stdout.take().expect("stdout is piped");
+    let (sender, receiver) = mpsc::channel();
+    thread::spawn(move || {
+        let answer = BufReader::new(stdout)
+            .lines()
+            .map_while(Result::ok)
+            .find_map(|line| usage_response(&line));
+        let _ = sender.send(answer);
+    });
+
+    let answer = stdin
+        .write_all(USAGE_REQUEST.as_bytes())
+        .ok()
+        .and_then(|()| receiver.recv_timeout(timeout).ok().flatten());
+    let _ = child.kill();
+    let _ = child.wait();
+    answer
+}
+
+pub fn heaviest_sessions(workdir: &Path) -> Vec<SessionShare> {
+    let Some(claude) = locate() else {
+        return Vec::new();
+    };
+    let mut usage = command(&claude, workdir);
+    usage
+        .args(["-p", "--input-format", "stream-json"])
+        .args(QUIET_ARGS);
+    let Some(response) = ask_usage(usage, TIMEOUT) else {
+        return Vec::new();
+    };
+    let roots: Vec<PathBuf> = desktop_dirs()
+        .into_iter()
+        .map(|dir| dir.join("claude-code-sessions"))
+        .collect();
+    sessions::heaviest(&response, &sessions::titles(&roots))
+}
+
 pub fn fetch(workdir: &Path) -> Result<Snapshot, FetchError> {
     let claude = locate().ok_or(FetchError::NotInstalled)?;
 
     let mut usage = command(&claude, workdir);
-    usage.args([
-        "-p",
-        "/usage",
-        "--output-format",
-        "stream-json",
-        "--verbose",
-        "--no-session-persistence",
-        // The user's hooks and MCP servers must not start every two minutes.
-        "--strict-mcp-config",
-        "--settings",
-        r#"{"disableAllHooks":true}"#,
-    ]);
+    usage.args(["-p", "/usage"]).args(QUIET_ARGS);
     let output = run(usage, TIMEOUT)?;
 
     match parse_stream(&output.stdout, Utc::now()) {
@@ -266,6 +329,19 @@ mod tests {
             found,
             Some(root.join("2.1.355/b2/claude.app/Contents/MacOS/claude"))
         );
+    }
+
+    #[test]
+    fn reads_the_usage_answer_while_stdin_is_open() {
+        let script = r#"read a; read b
+            echo '{"response":{"request_id":"init","response":{}}}'
+            echo '{"response":{"request_id":"usage","response":{"ok":1}}}'
+            cat"#;
+        assert_eq!(
+            ask_usage(shell(script), TIMEOUT),
+            Some(serde_json::json!({"ok": 1}))
+        );
+        assert_eq!(ask_usage(shell("read a; exit 1"), TIMEOUT), None);
     }
 
     #[test]

@@ -11,7 +11,7 @@ use std::{
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 
-use crate::{claude::FetchError, usage::Snapshot};
+use crate::{claude::FetchError, sessions::SessionShare, usage::Snapshot};
 
 const INTERVAL: Duration = Duration::from_secs(120);
 const MAX_BACKOFF: Duration = Duration::from_secs(30 * 60);
@@ -24,6 +24,8 @@ pub struct State {
     /// Last successful data; kept after an error.
     pub snapshot: Option<Snapshot>,
     pub error: Option<FetchError>,
+    /// Refreshed on its own, slower schedule.
+    pub sessions: Vec<SessionShare>,
 }
 
 impl State {

@@ -1,6 +1,7 @@
 //! Tray icon, menu and the popup with details.
 
 use std::{
+    cell::Cell,
     fs,
     path::PathBuf,
     sync::{
@@ -15,9 +16,10 @@ use chrono::Utc;
 use tauri::{
     menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Emitter, Manager, PhysicalPosition, Rect, WebviewWindow, WindowEvent,
+    AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, Rect, WebviewWindow, WindowEvent,
 };
 use tauri_plugin_autostart::ManagerExt;
+use tauri_plugin_opener::OpenerExt;
 
 use crate::{
     claude,
@@ -27,6 +29,11 @@ use crate::{
 
 const TRAY: &str = "main";
 const POPUP: &str = "popup";
+const POPUP_WIDTH: f64 = 320.0;
+const POPUP_HEIGHTS: (f64, f64) = (160.0, 640.0);
+const USAGE_PAGE: &str = "https://claude.ai/settings/usage";
+/// The breakdown reads the whole local session history, so ask less often.
+const SESSIONS_INTERVAL: Duration = Duration::from_secs(10 * 60);
 
 struct Shared {
     state: Mutex<State>,
@@ -46,6 +53,17 @@ fn get_state(shared: tauri::State<Shared>) -> State {
 #[tauri::command]
 fn refresh(shared: tauri::State<Shared>) {
     let _ = shared.wake.lock().unwrap().send(());
+}
+
+#[tauri::command]
+fn open_usage_page(app: AppHandle) {
+    let _ = app.opener().open_url(USAGE_PAGE, None::<&str>);
+}
+
+#[tauri::command]
+fn fit_popup(popup: WebviewWindow, height: f64) {
+    let height = height.clamp(POPUP_HEIGHTS.0, POPUP_HEIGHTS.1);
+    let _ = popup.set_size(LogicalSize::new(POPUP_WIDTH, height));
 }
 
 #[tauri::command]
@@ -183,7 +201,14 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|_, _, _| {}))
         .plugin(tauri_plugin_autostart::Builder::new().build())
-        .invoke_handler(tauri::generate_handler![get_state, refresh, sign_in])
+        .plugin(tauri_plugin_opener::init())
+        .invoke_handler(tauri::generate_handler![
+            get_state,
+            refresh,
+            sign_in,
+            open_usage_page,
+            fit_popup
+        ])
         .on_window_event(|window, event| match event {
             WindowEvent::Focused(false) => {
                 if let Some(shared) = window.try_state::<Shared>() {
@@ -215,11 +240,27 @@ pub fn run() {
 
             thread::spawn(move || {
                 let shared = handle.state::<Shared>();
+                let sessions_at = Cell::new(None::<Instant>);
                 poller::run(
                     &shared.state,
                     wake_receiver,
                     || claude::fetch(&shared.workdir),
-                    |state| publish(&handle, state),
+                    |state| {
+                        publish(&handle, state);
+                        let due = sessions_at
+                            .get()
+                            .map_or(true, |t| t.elapsed() >= SESSIONS_INTERVAL);
+                        if state.error.is_none() && due {
+                            let sessions = claude::heaviest_sessions(&shared.workdir);
+                            sessions_at.set(Some(Instant::now()));
+                            let state = {
+                                let mut state = shared.state.lock().unwrap();
+                                state.sessions = sessions;
+                                state.clone()
+                            };
+                            let _ = handle.emit("state", state);
+                        }
+                    },
                 );
             });
             Ok(())

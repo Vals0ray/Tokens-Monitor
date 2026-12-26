@@ -30,7 +30,6 @@ body {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  height: 100vh;
   padding: 14px 16px;
   background: var(--bg);
   color: var(--text);
@@ -40,6 +39,7 @@ body {
 }
 
 header,
+footer,
 .row {
   display: flex;
   align-items: baseline;
@@ -51,6 +51,34 @@ h1 {
   font-weight: 600;
 }
 
+h2 {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+#promo {
+  color: var(--normal);
+  font-weight: 600;
+}
+
+#sessions {
+  padding-top: 10px;
+  border-top: 1px solid var(--track);
+}
+
+#session-list {
+  margin: 4px 0;
+  padding: 0;
+  list-style: none;
+}
+
+#session-list .name {
+  overflow: hidden;
+  margin-right: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 button {
   padding: 3px 10px;
   border: 1px solid var(--track);
@@ -60,16 +88,24 @@ button {
   font: inherit;
 }
 
+footer {
+  white-space: nowrap;
+}
+
+button.link {
+  padding: 0;
+  border: none;
+  color: var(--normal);
+}
+
 button:disabled {
   color: var(--muted);
 }
 
 #limits {
   display: flex;
-  flex: 1;
   flex-direction: column;
   gap: 12px;
-  overflow-y: auto;
   padding: 0;
   list-style: none;
 }
@@ -129,6 +165,7 @@ li.critical {
 }
 
 .reset,
+.hint,
 footer {
   color: var(--muted);
   font-size: 12px;
